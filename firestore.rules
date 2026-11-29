@@ -1,227 +1,198 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Default deny
+    // Global default deny
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Helper functions
+    // Core helpers
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == '9botaj7@gmail.com' ||
-        request.auth.uid == 'V12Nl0WBQVfG0znnwetTuJ9LQfn1' ||
-        request.auth.uid == 'Z1jjLG1lbnevI5VMscX6VVA6E242'
-      );
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == '9botaj7@gmail.com' && request.auth.token.email_verified == true) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true)
+      );
     }
 
-    // Users collection
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isValidDoctor(data) {
+      return data.keys().hasOnly([
+        'id', 'name', 'title', 'subtitle', 'city', 'category', 'description', 'message', 'content',
+        'location', 'phone1', 'phone', 'phone2', 'whatsapp', 'reservationPhone', 'workingDays',
+        'image', 'isVerified', 'showInHome', 'createdAt', 'updatedAt'
+      ]) &&
+      isOptionalString(data, 'id', 128) &&
+      isOptionalString(data, 'name', 200) &&
+      isOptionalString(data, 'title', 200) &&
+      isOptionalString(data, 'subtitle', 200) &&
+      isOptionalString(data, 'city', 120) &&
+      isOptionalString(data, 'category', 60) &&
+      isOptionalString(data, 'description', 3000) &&
+      isOptionalString(data, 'message', 3000) &&
+      isOptionalString(data, 'content', 3000) &&
+      isOptionalString(data, 'location', 300) &&
+      isOptionalString(data, 'phone1', 40) &&
+      isOptionalString(data, 'phone', 40) &&
+      isOptionalString(data, 'phone2', 40) &&
+      isOptionalString(data, 'whatsapp', 40) &&
+      isOptionalString(data, 'reservationPhone', 40) &&
+      isOptionalString(data, 'workingDays', 200) &&
+      isOptionalString(data, 'image', 900000) &&
+      isOptionalBool(data, 'isVerified') &&
+      isOptionalBool(data, 'showInHome');
+    }
+
+    function isValidSpecialty(data) {
+      return data.keys().hasOnly(['id', 'name', 'order', 'createdAt', 'updatedAt']) &&
+      isOptionalString(data, 'id', 128) &&
+      ('name' in data) && data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
+      (!('order' in data) || data.order is number);
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasOnly([
+        'id', 'image', 'type', 'targetId', 'targetType', 'title', 'name',
+        'content', 'description', 'message', 'buttonText', 'url', 'clicks', 'createdAt', 'updatedAt'
+      ]) &&
+      isOptionalString(data, 'id', 128) &&
+      isOptionalString(data, 'image', 900000) &&
+      isOptionalString(data, 'type', 30) &&
+      isOptionalString(data, 'targetId', 128) &&
+      isOptionalString(data, 'targetType', 30) &&
+      isOptionalString(data, 'title', 200) &&
+      isOptionalString(data, 'name', 200) &&
+      isOptionalString(data, 'content', 3000) &&
+      isOptionalString(data, 'description', 3000) &&
+      isOptionalString(data, 'message', 3000) &&
+      isOptionalString(data, 'buttonText', 100) &&
+      isOptionalString(data, 'url', 1000) &&
+      (!('clicks' in data) || data.clicks is number);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasOnly([
+        'id', 'title', 'name', 'message', 'description', 'content', 'timestamp', 'isRead', 'createdAt', 'updatedAt'
+      ]) &&
+      isOptionalString(data, 'id', 128) &&
+      isOptionalString(data, 'title', 200) &&
+      isOptionalString(data, 'name', 200) &&
+      isOptionalString(data, 'message', 3000) &&
+      isOptionalString(data, 'description', 3000) &&
+      isOptionalString(data, 'content', 3000) &&
+      isOptionalBool(data, 'isRead') &&
+      (!('timestamp' in data) || data.timestamp is number);
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasOnly(['id', 'contactWhatsapp', 'listingWhatsapp', 'contactEmail', 'updatedAt']) &&
+      isOptionalString(data, 'id', 128) &&
+      isOptionalString(data, 'contactWhatsapp', 40) &&
+      isOptionalString(data, 'listingWhatsapp', 40) &&
+      isOptionalString(data, 'contactEmail', 200);
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasOnly(['uid', 'email', 'isAdmin', 'displayName', 'updatedAt', 'createdAt']) &&
+      (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+      isOptionalString(data, 'email', 200) &&
+      isOptionalString(data, 'displayName', 200) &&
+      isOptionalBool(data, 'isAdmin');
+    }
+
+    // Users collection (PII isolated to owner or admin)
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && (request.auth.uid == userId || isAdmin());
-      allow delete: if isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isValidUser(incoming(), userId) && (
+        isAdmin() ||
+        (isOwner(userId) && request.auth.token.email_verified == true && (!('isAdmin' in incoming()) || incoming().isAdmin == false))
+      );
+      allow update: if isValidId(userId) && isValidUser(incoming(), userId) && (
+        isAdmin() ||
+        (isOwner(userId) && request.auth.token.email_verified == true && (!('isAdmin' in incoming()) || incoming().isAdmin == existing().isAdmin))
+      );
+      allow delete: if isValidId(userId) && isAdmin();
     }
 
-    // Districts collection
-    match /districts/{districtId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // Salah Al-Din Provincial Council
-    match /council_members/{memberId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /council_activities/{activityId} {
-      allow read: if true;
-      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'updatedAt'])) || isAdmin();
-      allow write: if isAdmin();
-    }
-
-    // Main directory collections
+    // Doctors directory
     match /doctors/{doctorId} {
-      allow read: if true;
-      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userLikes', 'updatedAt'])) || isAdmin();
-      allow write: if isAdmin();
+      allow list: if true;
+      allow get: if isValidId(doctorId);
+      allow create: if isValidId(doctorId) && isValidDoctor(incoming()) && isAdmin();
+      allow update: if isValidId(doctorId) && isValidDoctor(incoming()) && isAdmin();
+      allow delete: if isValidId(doctorId) && isAdmin();
     }
 
-    match /taxis/{taxiId} {
-      allow read: if true;
-      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userLikes', 'updatedAt'])) || isAdmin();
-      allow write: if isAdmin();
-    }
-
-    match /craftsmen/{craftsmanId} {
-      allow read: if true;
-      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userLikes', 'updatedAt'])) || isAdmin();
-      allow write: if isAdmin();
-    }
-
-    match /govAnnouncements/{announcementId} {
-      allow read: if true;
-      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userLikes', 'updatedAt'])) || isAdmin();
-      allow write: if isAdmin();
-    }
-
-    match /restaurants/{restaurantId} {
-      allow read: if true;
-      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userLikes', 'updatedAt'])) || isAdmin();
-      allow write: if isAdmin();
-    }
-
-    match /serviceOffers/{offerId} {
-      allow read: if true;
-      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userLikes', 'updatedAt'])) || isAdmin();
-      allow write: if isAdmin();
-
-      match /offer_products/{productId} {
-        allow read: if true;
-        allow write: if isAdmin();
-      }
-    }
-
-    match /banners/{bannerId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /notifications/{notificationId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /hospital_doctors/{doctorId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
+    // Medical specialties
     match /doctor_specialties/{specialtyId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow list: if true;
+      allow get: if isValidId(specialtyId);
+      allow create: if isValidId(specialtyId) && isValidSpecialty(incoming()) && isAdmin();
+      allow update: if isValidId(specialtyId) && isValidSpecialty(incoming()) && isAdmin();
+      allow delete: if isValidId(specialtyId) && isAdmin();
     }
 
-    match /service_categories/{categoryId} {
-      allow read: if true;
-      allow write: if isAdmin();
+    // Promotional medical banners
+    match /banners/{bannerId} {
+      allow list: if true;
+      allow get: if isValidId(bannerId);
+      allow create: if isValidId(bannerId) && isValidBanner(incoming()) && isAdmin();
+      allow update: if isValidId(bannerId) && isValidBanner(incoming()) && isAdmin();
+      allow delete: if isValidId(bannerId) && isAdmin();
     }
 
-    match /occasions/{occasionId} {
-      allow read: if true;
-      allow write: if isAdmin();
+    // Directory notifications
+    match /notifications/{notificationId} {
+      allow list: if true;
+      allow get: if isValidId(notificationId);
+      allow create: if isValidId(notificationId) && isValidNotification(incoming()) && isAdmin();
+      allow update: if isValidId(notificationId) && isValidNotification(incoming()) && isAdmin();
+      allow delete: if isValidId(notificationId) && isAdmin();
     }
 
-    match /blood_donors/{donorId} {
-      allow read: if true;
-      allow create: if true;
-      allow update, delete: if isAdmin();
-    }
-
-    match /gym_subscribers/{subscriberId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
+    // Global settings
     match /settings/{settingId} {
-      allow get, list: if true;
-      allow write: if isAdmin();
+      allow list: if true;
+      allow get: if isValidId(settingId);
+      allow create: if isValidId(settingId) && isValidSettings(incoming()) && isAdmin();
+      allow update: if isValidId(settingId) && isValidSettings(incoming()) && isAdmin();
+      allow delete: if isValidId(settingId) && isAdmin();
     }
 
-    match /market_stores/{storeId} {
-      allow read: if true;
-      allow write: if isAdmin();
-      
-      match /market_products/{productId} {
-        allow read: if true;
-        allow write: if isAdmin();
-      }
-      
-      match /gym_subscribers/{subscriberId} {
-        allow read: if true;
-        allow write: if isAdmin();
-      }
-
-      match /gym_tips/{tipId} {
-        allow read: if true;
-        allow write: if isAdmin();
-      }
-
-      match /gym_subscriptions/{subscriptionId} {
-        allow read: if true;
-        allow write: if isAdmin();
-      }
-
-      match /institute_students/{studentId} {
-        allow read: if true;
-        allow write: if isAdmin();
-      }
-
-      match /institute_courses/{courseId} {
-        allow read: if true;
-        allow write: if isAdmin();
-      }
-    }
-
-    match /medical_complexes/{complexId} {
-      allow read: if true;
-      allow write: if isAdmin();
-      
-      match /complex_doctors/{doctorId} {
-        allow read: if true;
-        allow write: if isAdmin();
-      }
-
-      match /market_products/{productId} {
-        allow read: if true;
-        allow write: if isAdmin();
-      }
-    }
-
-    match /market_listings/{listingId} {
-      allow read: if true;
-      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userLikes', 'updatedAt'])) || isAdmin();
-      allow write: if isAdmin();
-    }
-
-    // Allow collectionGroup query for market_products and offer_products
-    match /{path=**}/market_products/{productId} {
-      allow read: if true;
-    }
-
-    match /{path=**}/complex_doctors/{doctorId} {
-      allow read: if true;
-    }
-
-    match /{path=**}/offer_products/{productId} {
-      allow read: if true;
-    }
-
-    // Restaurant Orders
-    match /restaurant_orders/{orderId} {
-      allow create: if true;
-      allow read: if true;
-      allow update, delete: if isAdmin();
-    }
-
-    // Connectivity test
+    // Connectivity checks
     match /_connection_test_/{docId} {
-      allow read: if true;
+      allow get: if isValidId(docId);
     }
     match /test/{docId} {
-      allow read: if true;
+      allow get: if isValidId(docId);
     }
   }
 }

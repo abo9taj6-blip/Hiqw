@@ -1,6 +1,6 @@
 {
-  "name": "دليل الشرقاط",
-  "description": "دليل الشرقاط الشامل - دليل المجمعات الطبية، الأطباء، الخدمات والمهن، والإشعارات المباشرة",
+  "name": "دليل صلاح الدين",
+  "description": "دليل صلاح الدين الشامل - دليل المجمعات الطبية، الأطباء، الخدمات والمهن، والإشعارات المباشرة",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

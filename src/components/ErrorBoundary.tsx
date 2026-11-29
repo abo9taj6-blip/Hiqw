@@ -42,7 +42,7 @@ export class ErrorBoundary extends Component<Props, State> {
           </p>
           <button
             onClick={() => window.location.reload()}
-            className="h-14 bg-shirqat-primary text-white px-8 rounded-2xl font-black shadow-xl shadow-shirqat-primary/20 flex items-center gap-3 active:scale-95 transition-all"
+            className="h-14 bg-brand-primary text-white px-8 rounded-2xl font-black shadow-xl shadow-brand-primary/20 flex items-center gap-3 active:scale-95 transition-all"
           >
             <RotateCcw size={20} /> تحديث التطبيق
           </button>
