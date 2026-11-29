@@ -12,7 +12,7 @@ import {
   writeBatch,
   limit,
 } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import { db, auth, storage } from '../lib/firebase';
 
 export enum OperationType {
@@ -247,7 +247,44 @@ export const firebaseService = {
   uploadImageBlob: async (folder: string, blob: Blob): Promise<string> => {
     const fileName = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
     const storageRef = ref(storage, `${folder}/${fileName}`);
-    await uploadBytes(storageRef, blob, { contentType: 'image/jpeg' });
-    return await getDownloadURL(storageRef);
+    const task = uploadBytesResumable(storageRef, blob, { contentType: 'image/jpeg' });
+
+    return await new Promise<string>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try {
+            task.cancel();
+          } catch {}
+          reject(new Error('Storage upload timed out'));
+        }
+      }, 3500);
+
+      task.on(
+        'state_changed',
+        undefined,
+        (error) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            reject(error);
+          }
+        },
+        async () => {
+          if (settled) return;
+          try {
+            const url = await getDownloadURL(task.snapshot.ref);
+            settled = true;
+            clearTimeout(timer);
+            resolve(url);
+          } catch (err) {
+            settled = true;
+            clearTimeout(timer);
+            reject(err);
+          }
+        }
+      );
+    });
   },
 };

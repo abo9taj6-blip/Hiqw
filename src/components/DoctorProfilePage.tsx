@@ -6,7 +6,6 @@ import {
   MapPin,
   FileText,
   Copy,
-  Share2,
 } from 'lucide-react';
 import { Doctor } from '../types';
 import { getDoctorCity } from '../data/cities';
@@ -20,7 +19,6 @@ interface DoctorProfilePageProps {
 
 export const DoctorProfilePage = ({ doctor, onBack, onNotify }: DoctorProfilePageProps) => {
   const city = getDoctorCity(doctor);
-  const primaryCall = doctor.reservationPhone || doctor.phone1;
 
   const handleCopyPhone = async (phone: string) => {
     try {
@@ -31,47 +29,14 @@ export const DoctorProfilePage = ({ doctor, onBack, onNotify }: DoctorProfilePag
     }
   };
 
-  const handleShare = async () => {
-    const shareUrl = `${window.location.origin}/?doctor=${encodeURIComponent(doctor.id)}`;
-    const shareText = [
-      doctor.name,
-      doctor.subtitle ? `التخصص: ${doctor.subtitle}` : '',
-      city ? `المدينة: ${city}` : '',
-      doctor.location ? `العنوان: ${doctor.location}` : '',
-      primaryCall ? `للحجز: ${primaryCall}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: doctor.name,
-          text: shareText,
-          url: shareUrl,
-        });
-        return;
-      } catch {
-        // Fall back to copy
-      }
-    }
-
-    try {
-      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
-      onNotify('تم نسخ بيانات ورابط الطبيب للمشاركة', 'success');
-    } catch {
-      onNotify('تعذر المشاركة حالياً', 'error');
-    }
-  };
-
   const phoneEntries = [
     doctor.reservationPhone
       ? { label: 'الحجز المباشر', value: doctor.reservationPhone }
       : null,
     doctor.phone1 && doctor.phone1 !== doctor.reservationPhone
-      ? { label: 'الهاتف الأساسي', value: doctor.phone1 }
+      ? { label: '', value: doctor.phone1 }
       : null,
-    doctor.phone2 ? { label: 'هاتف إضافي', value: doctor.phone2 } : null,
+    doctor.phone2 ? { label: '', value: doctor.phone2 } : null,
   ].filter(Boolean) as { label: string; value: string }[];
 
   const hasClinicDetails = Boolean(doctor.location || doctor.description);
@@ -100,14 +65,7 @@ export const DoctorProfilePage = ({ doctor, onBack, onNotify }: DoctorProfilePag
           ملف الطبيب
         </span>
 
-        <button
-          type="button"
-          onClick={handleShare}
-          className="w-11 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer transition-colors active:scale-95 shrink-0"
-          title="مشاركة ملف الطبيب"
-        >
-          <Share2 size={18} />
-        </button>
+        <div className="w-11 h-11 shrink-0" />
       </header>
 
       {/* Scrollable Profile Body */}
@@ -148,9 +106,9 @@ export const DoctorProfilePage = ({ doctor, onBack, onNotify }: DoctorProfilePag
           {/* 2. Contact Numbers FIRST */}
           {phoneEntries.length > 0 && (
             <section className="bg-white rounded-3xl border border-slate-200/80 divide-y divide-slate-100 shadow-2xs overflow-hidden">
-              {phoneEntries.map((item) => (
+              {phoneEntries.map((item, idx) => (
                 <div
-                  key={`${item.label}-${item.value}`}
+                  key={`${idx}-${item.value}`}
                   className="px-4 py-3.5 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -158,11 +116,13 @@ export const DoctorProfilePage = ({ doctor, onBack, onNotify }: DoctorProfilePag
                       <Phone size={17} />
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] font-bold text-slate-400 block leading-tight">
-                        {item.label}
-                      </span>
+                      {item.label && (
+                        <span className="text-[11px] font-bold text-slate-400 block leading-tight mb-0.5">
+                          {item.label}
+                        </span>
+                      )}
                       <span
-                        className="text-sm font-black text-slate-900 tabular-nums inline-block mt-0.5"
+                        className="text-sm font-black text-slate-900 tabular-nums inline-block"
                         dir="ltr"
                       >
                         {item.value}
@@ -196,15 +156,12 @@ export const DoctorProfilePage = ({ doctor, onBack, onNotify }: DoctorProfilePag
             <section className="bg-white rounded-3xl border border-slate-200/80 divide-y divide-slate-100 shadow-2xs overflow-hidden">
               {/* Clinic Address FIRST */}
               {doctor.location && (
-                <div className="p-4 flex items-start gap-3">
+                <div className="p-4 flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-slate-50 text-emerald-600 flex items-center justify-center shrink-0">
                     <MapPin size={17} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <span className="text-[11px] font-bold text-slate-400 block leading-tight">
-                      عنوان العيادة
-                    </span>
-                    <span className="text-xs sm:text-sm font-bold text-slate-800 leading-relaxed mt-0.5 block">
+                    <span className="text-xs sm:text-sm font-bold text-slate-800 leading-relaxed block">
                       {doctor.location}
                     </span>
                   </div>
@@ -217,11 +174,8 @@ export const DoctorProfilePage = ({ doctor, onBack, onNotify }: DoctorProfilePag
                   <div className="w-9 h-9 rounded-xl bg-slate-50 text-emerald-600 flex items-center justify-center shrink-0">
                     <FileText size={17} />
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <span className="text-[11px] font-bold text-slate-400 block leading-tight">
-                      نبذة وتفاصيل
-                    </span>
-                    <p className="text-xs sm:text-sm font-bold text-slate-700 leading-loose whitespace-pre-wrap mt-0.5">
+                  <div className="min-w-0 flex-1 pt-1">
+                    <p className="text-xs sm:text-sm font-bold text-slate-700 leading-loose whitespace-pre-wrap">
                       {doctor.description}
                     </p>
                   </div>

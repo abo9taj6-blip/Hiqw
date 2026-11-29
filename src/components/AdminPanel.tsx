@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ShieldCheck,
@@ -110,19 +110,24 @@ export const AdminPanel = (props: AdminPanelProps) => {
   });
   const [savingSettings, setSavingSettings] = useState(false);
 
+  useEffect(() => {
+    setSettingsForm({
+      contactWhatsapp: appSettings.contactWhatsapp || '',
+      listingWhatsapp: appSettings.listingWhatsapp || '',
+      contactEmail: appSettings.contactEmail || '',
+    });
+  }, [appSettings]);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleAddSpecialty = async () => {
-    const trimmed = newSpecialtyName.trim();
+    const trimmed = newSpecialtyName.trim().slice(0, 120);
     if (!trimmed) {
       notify('يرجى كتابة اسم التخصص', 'error');
       return;
     }
-    if (
-      doctorSpecialtiesList.some(
-        (s) => s.name.trim().toLowerCase() === trimmed.toLowerCase()
-      )
-    ) {
+    const trimmedNorm = normalizeArabic(trimmed);
+    if (doctorSpecialtiesList.some((s) => normalizeArabic(s.name) === trimmedNorm)) {
       notify('هذا التخصص موجود مسبقاً في القائمة', 'info');
       return;
     }
@@ -150,6 +155,16 @@ export const AdminPanel = (props: AdminPanelProps) => {
     const trimmed = editingSpecialtyName.trim().slice(0, 120);
     if (!trimmed) {
       notify('يرجى كتابة اسم التخصص الجديد', 'error');
+      return;
+    }
+
+    const trimmedNorm = normalizeArabic(trimmed);
+    if (
+      doctorSpecialtiesList.some(
+        (s) => s.id !== id && normalizeArabic(s.name) === trimmedNorm
+      )
+    ) {
+      notify('يوجد تخصص آخر بنفس الاسم في القائمة', 'info');
       return;
     }
 
@@ -292,15 +307,20 @@ export const AdminPanel = (props: AdminPanelProps) => {
           return;
         }
         const prepared: Doctor[] = importedDoctors
-          .map((doc: any) => {
+          .map((doc: any, idx: number) => {
+            const rawId = String(doc.id || '').trim();
+            const safeId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawId)
+              ? rawId
+              : `doc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
             const baseDesc = String(doc.description || '').trim();
             const legacyHours = String(doc.workingDays || '').trim();
-            const combinedDesc = legacyHours && !baseDesc.includes(legacyHours)
-              ? [baseDesc, `أوقات الدوام: ${legacyHours}`].filter(Boolean).join('\n')
-              : baseDesc;
+            const combinedDesc =
+              legacyHours && !baseDesc.includes(legacyHours)
+                ? [baseDesc, `أوقات الدوام: ${legacyHours}`].filter(Boolean).join('\n')
+                : baseDesc;
 
             return {
-              id: String(doc.id || `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`).slice(0, 128),
+              id: safeId,
               name: String(doc.name || '').trim().slice(0, 200),
               subtitle: String(doc.subtitle || '').trim().slice(0, 200),
               city: String(doc.city || '').trim().slice(0, 120),
@@ -309,8 +329,15 @@ export const AdminPanel = (props: AdminPanelProps) => {
               location: String(doc.location || '').trim().slice(0, 300),
               phone1: String(doc.phone1 || '').trim().slice(0, 40),
               ...(doc.phone2 ? { phone2: String(doc.phone2).trim().slice(0, 40) } : {}),
-              ...(doc.reservationPhone ? { reservationPhone: String(doc.reservationPhone).trim().slice(0, 40) } : {}),
-              ...(doc.image ? { image: String(doc.image).slice(0, 900000) } : {}),
+              ...(doc.reservationPhone
+                ? { reservationPhone: String(doc.reservationPhone).trim().slice(0, 40) }
+                : {}),
+              ...(doc.image &&
+              typeof doc.image === 'string' &&
+              !doc.image.includes('[TRUNCATED]') &&
+              (/^(https?:\/\/|data:image\/)/i.test(doc.image.trim()))
+                ? { image: doc.image.trim().slice(0, 900000) }
+                : {}),
               showInHome: doc.showInHome !== false,
             };
           })
@@ -323,7 +350,7 @@ export const AdminPanel = (props: AdminPanelProps) => {
               collectionPath: 'doctors',
               id: item.id,
               data: item,
-              type: 'set',
+              type: 'replace',
             }))
           );
         }
@@ -331,13 +358,16 @@ export const AdminPanel = (props: AdminPanelProps) => {
         setDoctors((prev) => {
           const prevMap = new Map(prev.map((d) => [d.id, d]));
           prepared.forEach((item) => prevMap.set(item.id, item));
-          return Array.from(prevMap.values());
+          const next = Array.from(prevMap.values());
+          safeLocalStorageSet('cached_doctors', next);
+          return next;
         });
         notify(`تم استيراد وحفظ ${prepared.length} طبيب بنجاح`, 'success');
       }
-      if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (err: any) {
       notify(`حدث خطأ أثناء معالجة الملف: ${err?.message || 'خطأ في قراءة الملف'}`, 'error');
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -410,6 +440,9 @@ export const AdminPanel = (props: AdminPanelProps) => {
                   setIsAdding(false);
                   setEditingItem(null);
                   setFormData({});
+                  setAdminSearch('');
+                  setEditingSpecialtyId(null);
+                  setEditingSpecialtyName('');
                 }}
                 className="h-11 px-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-2xl flex items-center gap-2 font-black text-xs sm:text-sm transition-all active:scale-95 shadow-2xs shrink-0 cursor-pointer"
               >
@@ -463,6 +496,10 @@ export const AdminPanel = (props: AdminPanelProps) => {
                   setIsAdding(false);
                   setEditingItem(null);
                   setFormData({});
+                  setAdminSearch('');
+                  setDoctorSubTab('doctors');
+                  setEditingSpecialtyId(null);
+                  setEditingSpecialtyName('');
                 }}
                 className="bg-white border-2 border-slate-200/80 rounded-3xl p-5 shadow-2xs hover:shadow-md hover:border-emerald-500/50 transition-all cursor-pointer flex flex-col justify-between min-h-[144px] group text-right"
               >
@@ -497,10 +534,10 @@ export const AdminPanel = (props: AdminPanelProps) => {
           >
             <div>
               <h3 className="font-display font-black text-base text-slate-900">
-                إعدادات التواصل وإضافة العيادات
+                إعدادات التواصل والدعم الفني
               </h3>
               <p className="text-xs text-slate-400 font-bold mt-0.5">
-                تظهر هذه البيانات في صفحتي «اتصل بنا» و«أضف عيادتك مجاناً»
+                تظهر هذه البيانات في صفحة «اتصل بنا»
               </p>
             </div>
 
@@ -509,11 +546,6 @@ export const AdminPanel = (props: AdminPanelProps) => {
                 placeholder="رقم واتساب الدعم والتواصل (مثال: 07740100909)"
                 value={settingsForm.contactWhatsapp || ''}
                 onChange={(v) => setSettingsForm({ ...settingsForm, contactWhatsapp: v })}
-              />
-              <AdminInput
-                placeholder="رقم واتساب استقبال طلبات الإضافة (مثال: 07730101010)"
-                value={settingsForm.listingWhatsapp || ''}
-                onChange={(v) => setSettingsForm({ ...settingsForm, listingWhatsapp: v })}
               />
               <AdminInput
                 placeholder="البريد الإلكتروني للتواصل"
@@ -653,15 +685,25 @@ export const AdminPanel = (props: AdminPanelProps) => {
                           disabled={isUploadingImage}
                         />
                       </div>
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <p className="text-sm font-black text-slate-900">
                           {adminView === 'banners' ? 'صورة البنر الإعلاني' : 'صورة الطبيب / العيادة'}
                         </p>
                         <p className="text-xs text-slate-500 font-bold mt-1">
                           {isUploadingImage
-                            ? 'جاري ضغط ورفع الصورة...'
-                            : 'انقر فوق المربع لرفع صورة جديدة'}
+                            ? 'جاري ضغط وتجهيز الصورة...'
+                            : 'انقر فوق المربع لاختيار صورة'}
                         </p>
+                        {formData.image && !isUploadingImage && (
+                          <button
+                            type="button"
+                            onClick={() => setFormData({ ...formData, image: '' })}
+                            className="mt-2 inline-flex items-center gap-1 text-[11px] font-black text-rose-600 hover:text-rose-700 cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                            <span>إزالة الصورة</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -675,8 +717,17 @@ export const AdminPanel = (props: AdminPanelProps) => {
                           ? 'عنوان الإعلان الترويجي'
                           : 'اسم الطبيب أو العيادة'
                       }
-                      value={formData.name || formData.title || ''}
-                      onChange={(v) => setFormData({ ...formData, name: v, title: v })}
+                      value={
+                        adminView === 'doctors'
+                          ? formData.name || formData.title || ''
+                          : formData.title || formData.name || ''
+                      }
+                      onChange={(v) =>
+                        setFormData({
+                          ...formData,
+                          ...(adminView === 'doctors' ? { name: v } : { title: v }),
+                        })
+                      }
                     />
 
                     {adminView === 'doctors' && (
@@ -862,15 +913,24 @@ export const AdminPanel = (props: AdminPanelProps) => {
                           : 'اكتب التفاصيل هنا...'
                       }
                       rows={3}
-                      value={formData.description || formData.message || formData.content || ''}
-                      onChange={(e) =>
+                      value={
+                        adminView === 'notifications'
+                          ? formData.message || ''
+                          : adminView === 'banners'
+                          ? formData.content || ''
+                          : formData.description || ''
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
                         setFormData({
                           ...formData,
-                          description: e.target.value,
-                          message: e.target.value,
-                          content: e.target.value,
-                        })
-                      }
+                          ...(adminView === 'notifications'
+                            ? { message: val }
+                            : adminView === 'banners'
+                            ? { content: val }
+                            : { description: val }),
+                        });
+                      }}
                       className="w-full p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 font-bold text-xs sm:text-sm text-slate-800 outline-none focus:border-emerald-500 transition-all text-right resize-none"
                     />
                   </div>

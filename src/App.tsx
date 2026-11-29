@@ -9,7 +9,6 @@ import {
   ExternalLink,
   AlertCircle,
   Menu,
-  PlusCircle,
   MessageCircle,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -151,7 +150,6 @@ export default function App() {
     'about' | 'privacy' | 'terms' | 'contact' | 'admin' | null
   >(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
-  const [showListingModal, setShowListingModal] = useState(false);
 
   // Search, City & Specialty Filters
   const [search, setSearch] = useState('');
@@ -321,55 +319,103 @@ export default function App() {
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; type: string } | null>(null);
 
+  const normalizeExternalUrl = (raw?: string): string => {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    if (/^(javascript|data|vbscript):/i.test(trimmed)) return '';
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    return `https://${trimmed}`;
+  };
+
+  const compressCanvasToDataUrl = (canvas: HTMLCanvasElement, maxChars = 320000): string => {
+    const qualities = [0.78, 0.66, 0.54, 0.42, 0.32];
+    let result = canvas.toDataURL('image/jpeg', qualities[0]);
+    for (let i = 1; i < qualities.length && result.length > maxChars; i++) {
+      result = canvas.toDataURL('image/jpeg', qualities[i]);
+    }
+    return result;
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, field = 'image') => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      notify('الملف المحدد ليس صورة صالحة', 'error');
+      return;
+    }
 
     setIsUploadingImage(true);
     const reader = new FileReader();
+    reader.onerror = () => {
+      setIsUploadingImage(false);
+      notify('تعذر قراءة ملف الصورة', 'error');
+    };
     reader.onloadend = () => {
       const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const maxDim = 640;
+      img.onload = async () => {
+        try {
+          const canvas = document.createElement('canvas');
+          let width = img.naturalWidth || img.width;
+          let height = img.naturalHeight || img.height;
+          const maxDim = adminView === 'banners' ? 840 : 520;
 
-        if (width > height && width > maxDim) {
-          height *= maxDim / width;
-          width = maxDim;
-        } else if (height > maxDim) {
-          width *= maxDim / height;
-          height = maxDim;
-        }
+          if (width > height && width > maxDim) {
+            height = (height * maxDim) / width;
+            width = maxDim;
+          } else if (height > maxDim) {
+            width = (width * maxDim) / height;
+            height = maxDim;
+          }
 
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, width, height);
+          canvas.width = Math.max(1, Math.round(width));
+          canvas.height = Math.max(1, Math.round(height));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            setIsUploadingImage(false);
+            notify('تعذر معالجة الصورة', 'error');
+            return;
+          }
 
-        canvas.toBlob(
-          async (blob) => {
-            if (!blob) {
-              setIsUploadingImage(false);
-              notify('تعذر معالجة الصورة', 'error');
-              return;
-            }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          const compressedDataUrl = compressCanvasToDataUrl(canvas);
+          if (compressedDataUrl.length > 880000) {
+            setIsUploadingImage(false);
+            notify('حجم الصورة كبير جداً، يرجى اختيار صورة أصغر', 'error');
+            return;
+          }
+
+          const storageDisabled =
+            typeof sessionStorage !== 'undefined' &&
+            sessionStorage.getItem('storage_upload_fallback') === '1';
+
+          if (!storageDisabled) {
             try {
-              const url = await firebaseService.uploadImageBlob('medical_uploads', blob);
-              setFormData((prev: any) => ({ ...prev, [field]: url }));
-              notify('تم رفع الصورة بنجاح', 'success');
+              const blob = await new Promise<Blob | null>((resolve) =>
+                canvas.toBlob(resolve, 'image/jpeg', 0.78)
+              );
+              if (blob) {
+                const url = await firebaseService.uploadImageBlob('medical_uploads', blob);
+                setFormData((prev: any) => ({ ...prev, [field]: url }));
+                notify('تم رفع الصورة بنجاح', 'success');
+                return;
+              }
             } catch {
-              const fallbackBase64 = canvas.toDataURL('image/jpeg', 0.72);
-              setFormData((prev: any) => ({ ...prev, [field]: fallbackBase64 }));
-              notify('تم تجهيز الصورة محلياً', 'info');
-            } finally {
-              setIsUploadingImage(false);
+              try {
+                sessionStorage.setItem('storage_upload_fallback', '1');
+              } catch {}
             }
-          },
-          'image/jpeg',
-          0.72
-        );
+          }
+
+          setFormData((prev: any) => ({ ...prev, [field]: compressedDataUrl }));
+          notify('تم ضغط وتجهيز الصورة بنجاح', 'success');
+        } finally {
+          setIsUploadingImage(false);
+        }
       };
       img.onerror = () => {
         setIsUploadingImage(false);
@@ -455,8 +501,23 @@ export default function App() {
         notify('يرجى كتابة نص رسالة الإشعار', 'error');
         return;
       }
+    } else if (adminView === 'banners') {
+      const bannerTypeCheck =
+        formData.type === 'external' || formData.type === 'text' ? formData.type : 'internal';
+      if (!formData.title?.trim() && !formData.name?.trim() && !formData.image) {
+        notify('يرجى إدخال عنوان الإعلان أو رفع صورة للبنر', 'error');
+        return;
+      }
+      if (bannerTypeCheck === 'internal' && !String(formData.targetId || '').trim()) {
+        notify('يرجى اختيار الطبيب المستهدف للبنر الداخلي', 'error');
+        return;
+      }
+      if (bannerTypeCheck === 'external' && !normalizeExternalUrl(formData.url)) {
+        notify('يرجى إدخال رابط خارجي صالح للبنر', 'error');
+        return;
+      }
     } else if (!formData.name?.trim() && !formData.title?.trim()) {
-      notify('يرجى إدخال الاسم أو العنوان', 'error');
+      notify('يرجى إدخال اسم الطبيب أو العيادة', 'error');
       return;
     }
 
@@ -489,7 +550,7 @@ export default function App() {
       const bannerContent = str(formData.content || formData.description || formData.message, 3000);
       const bannerImage = str(formData.image, 900000);
       const bannerTargetId = str(formData.targetId, 128);
-      const bannerUrl = str(formData.url, 1000);
+      const bannerUrl = str(normalizeExternalUrl(formData.url), 1000);
       const bannerButtonText = str(formData.buttonText, 100);
 
       dataToSave = {
@@ -580,9 +641,16 @@ export default function App() {
   };
 
   const saveSettings = async (newSettings: AppSettings) => {
-    await firebaseService.saveDocument('settings', 'general', newSettings);
-    setAppSettings(newSettings);
-    safeLocalStorageSet('cached_settings', newSettings);
+    const cleanSettings: AppSettings = {
+      contactWhatsapp: String(newSettings.contactWhatsapp || '').trim().slice(0, 40),
+      contactEmail: String(newSettings.contactEmail || '').trim().slice(0, 200),
+      ...(newSettings.listingWhatsapp
+        ? { listingWhatsapp: String(newSettings.listingWhatsapp).trim().slice(0, 40) }
+        : {}),
+    };
+    await firebaseService.replaceDocument('settings', 'general', cleanSettings);
+    setAppSettings(cleanSettings);
+    safeLocalStorageSet('cached_settings', cleanSettings);
   };
 
   const handleBannerClick = (banner: BannerAd) => {
@@ -590,17 +658,23 @@ export default function App() {
       prev.map((b) => (b.id === banner.id ? { ...b, clicks: (b.clicks || 0) + 1 } : b))
     );
     if (banner.type === 'external' && banner.url) {
-      window.open(banner.url, '_blank', 'noopener,noreferrer');
+      const safeUrl = normalizeExternalUrl(banner.url);
+      if (safeUrl) {
+        window.open(safeUrl, '_blank', 'noopener,noreferrer');
+      }
     } else if (banner.type === 'text') {
       setSelectedBanner(banner);
     } else if (banner.type === 'internal' && banner.targetId) {
       const doc = doctors.find((d) => d.id === banner.targetId);
-      if (doc) setSelectedDoctor(doc);
+      if (doc) {
+        setSelectedDoctor(doc);
+      } else {
+        notify('ملف الطبيب المرتبط بهذا الإعلان غير متوفر حالياً', 'info');
+      }
     }
   };
 
   const contactWhatsapp = appSettings.contactWhatsapp || '07740100909';
-  const listingWhatsapp = appSettings.listingWhatsapp || contactWhatsapp;
   const contactEmail = appSettings.contactEmail || 'adel20kh21@gmail.com';
 
   return (
@@ -667,7 +741,7 @@ export default function App() {
             <BannerCarousel banners={banners} onBannerClick={handleBannerClick} />
 
             {/* Search + City Filter + Specialty Classification + Doctors Grid */}
-            <div className="px-3.5 space-y-4" dir="rtl">
+            <div className="px-3.5 space-y-3" dir="rtl">
               <DoctorFilters
                 search={search}
                 onSearchChange={setSearch}
@@ -686,7 +760,7 @@ export default function App() {
               />
 
               {isLoading ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2">
                   {[1, 2, 3, 4].map((i) => (
                     <div
                       key={i}
@@ -716,7 +790,7 @@ export default function App() {
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2">
                   {filteredDoctors.map((doc) => (
                     <DoctorCard
                       key={doc.id}
@@ -751,7 +825,6 @@ export default function App() {
             currentUser={currentUser}
             isAdmin={isAdmin}
             onClose={() => setShowSideMenu(false)}
-            onOpenListingModal={() => setShowListingModal(true)}
             onOpenPage={(page) => setSidebarPage(page)}
             onOpenLogin={() => setShowLoginModal(true)}
             onLogout={logout}
@@ -785,9 +858,9 @@ export default function App() {
               <p className="text-slate-800 font-bold leading-loose text-base whitespace-pre-wrap">
                 {selectedBanner.content}
               </p>
-              {selectedBanner.url && (
+              {selectedBanner.url && normalizeExternalUrl(selectedBanner.url) && (
                 <a
-                  href={selectedBanner.url}
+                  href={normalizeExternalUrl(selectedBanner.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full h-14 bg-emerald-600 text-white rounded-2xl flex items-center justify-center gap-2 mt-8 font-black text-sm"
@@ -803,7 +876,13 @@ export default function App() {
       {/* Admin Panel Overlay */}
       <AnimatePresence>
         {sidebarPage === 'admin' && isAdmin && (
-          <OverlayPage title="لوحة التحكم" onBack={() => setSidebarPage(null)}>
+          <OverlayPage
+            title="لوحة التحكم"
+            onBack={() => {
+              setSidebarPage(null);
+              setIsUploadingImage(false);
+            }}
+          >
             <Suspense
               fallback={
                 <div className="flex items-center justify-center p-20 text-slate-400 font-bold text-sm">
@@ -998,46 +1077,6 @@ export default function App() {
               </div>
             </div>
           </OverlayPage>
-        )}
-      </AnimatePresence>
-
-      {/* Add Doctor / Clinic Request Modal */}
-      <AnimatePresence>
-        {showListingModal && (
-          <div className="fixed inset-0 z-[600] flex items-center justify-center p-6" dir="rtl">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-md"
-              onClick={() => setShowListingModal(false)}
-            />
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="relative bg-white w-full max-w-sm rounded-3xl p-8 shadow-2xl text-center"
-            >
-              <div className="w-16 h-16 bg-emerald-50 rounded-full flex items-center justify-center mx-auto text-emerald-600 mb-5">
-                <PlusCircle size={34} />
-              </div>
-              <h3 className="text-xl font-display font-black text-slate-800 mb-3">
-                إضافة طبيب أو عيادة
-              </h3>
-              <p className="text-xs font-bold text-slate-500 leading-loose mb-6">
-                لإضافة بيانات طبيب أو عيادة أو تحديث معلومات حالية في دليل صلاح الدين، يرجى التواصل
-                عبر واتساب الإدارة.
-              </p>
-              <a
-                href={`https://wa.me/${formatWhatsAppNumber(listingWhatsapp)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full h-14 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black shadow-lg shadow-emerald-600/20 active:scale-95 transition-all flex items-center justify-center gap-2.5 text-sm"
-              >
-                <MessageCircle size={20} /> تواصل مع الإدارة
-              </a>
-            </motion.div>
-          </div>
         )}
       </AnimatePresence>
 

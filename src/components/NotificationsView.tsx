@@ -61,11 +61,8 @@ export const NotificationsView = ({
           </div>
         )}
 
-        {notifications.length > 0 && (
-          <div className="flex justify-between items-center px-1">
-            <span className="text-xs font-black text-slate-400">
-              إجمالي التنبيهات: {notifications.length}
-            </span>
+        {notifications.length > 0 && unreadCount > 0 && (
+          <div className="flex justify-end px-1">
             <button
               type="button"
               onClick={onMarkAllRead}

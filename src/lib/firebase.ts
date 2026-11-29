@@ -24,6 +24,8 @@ export const db = initializeFirestore(
 );
 
 export const storage = getStorage(app);
+storage.maxUploadRetryTime = 3500;
+storage.maxOperationRetryTime = 3500;
 export const auth = getAuth(app);
 
 async function testConnection() {

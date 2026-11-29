@@ -6,9 +6,19 @@ export const excelService = {
     const sanitizedData = data.map(item => {
       const newItem: any = {};
       for (const key in item) {
+        if (key === 'updatedAt') continue;
         let value = item[key];
-        if (typeof value === 'string' && value.length > 32760) {
-          value = value.substring(0, 32760) + '... [TRUNCATED]';
+        if (value && typeof value === 'object') {
+          if (typeof value.toMillis === 'function') {
+            value = value.toMillis();
+          } else {
+            continue;
+          }
+        }
+        if (key === 'image' && typeof value === 'string' && value.length > 32760) {
+          value = '';
+        } else if (typeof value === 'string' && value.length > 32760) {
+          value = value.substring(0, 32760);
         }
         newItem[key] = value;
       }

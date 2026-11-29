@@ -11,6 +11,12 @@ export const BannerCarousel = ({ banners, onBannerClick }: BannerCarouselProps) 
   const [bannerIdx, setBannerIdx] = useState(0);
 
   useEffect(() => {
+    if (banners.length > 0 && bannerIdx >= banners.length) {
+      setBannerIdx(0);
+    }
+  }, [banners.length, bannerIdx]);
+
+  useEffect(() => {
     if (banners.length <= 1) return;
     const interval = setInterval(() => {
       setBannerIdx((prev) => (prev + 1) % banners.length);
@@ -36,34 +42,36 @@ export const BannerCarousel = ({ banners, onBannerClick }: BannerCarouselProps) 
             className="absolute inset-0 w-full h-full cursor-pointer"
           >
             {currentBanner?.image ? (
-              <img
-                src={currentBanner.image}
-                className="w-full h-full object-cover"
-                alt={currentBanner.title || ''}
-                referrerPolicy="no-referrer"
-              />
+              <>
+                <img
+                  src={currentBanner.image}
+                  className="w-full h-full object-cover"
+                  alt={currentBanner.title || ''}
+                  referrerPolicy="no-referrer"
+                />
+                {currentBanner?.title && (
+                  <div
+                    className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/70 via-black/30 to-transparent p-3.5 sm:p-4 text-right"
+                    dir="rtl"
+                  >
+                    <h3 className="text-xs sm:text-sm font-display font-black text-white line-clamp-1 drop-shadow-xs">
+                      {currentBanner.title}
+                    </h3>
+                  </div>
+                )}
+              </>
             ) : (
-              <div className="w-full h-full bg-gradient-to-br from-emerald-600 to-teal-800" />
-            )}
-
-            <div
-              className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/10 flex flex-col justify-between p-3.5 sm:p-4 text-right"
-              dir="rtl"
-            >
-              <div className="flex items-center justify-start gap-2">
-                <h3 className="text-xs sm:text-sm font-display font-black text-white line-clamp-1 drop-shadow-xs">
-                  {currentBanner?.title}
-                </h3>
+              <div
+                className="w-full h-full bg-gradient-to-br from-emerald-600 to-teal-800 flex items-center justify-center p-5 text-center"
+                dir="rtl"
+              >
+                {currentBanner?.title && (
+                  <h3 className="text-sm sm:text-base font-display font-black text-white line-clamp-2 drop-shadow-xs">
+                    {currentBanner.title}
+                  </h3>
+                )}
               </div>
-
-              {currentBanner?.content && (
-                <div className="mt-auto">
-                  <p className="text-[10px] sm:text-xs font-bold text-white/90 line-clamp-1 drop-shadow-xs">
-                    {currentBanner.content}
-                  </p>
-                </div>
-              )}
-            </div>
+            )}
           </motion.div>
         </AnimatePresence>
 

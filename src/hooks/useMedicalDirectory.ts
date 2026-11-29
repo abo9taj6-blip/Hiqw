@@ -55,10 +55,10 @@ export function useMedicalDirectory() {
         notificationsData,
         settingsData,
       ] = await Promise.all([
-        firebaseService.fetchCollectionOnce<Doctor>('doctors', undefined, 'desc', 300),
-        firebaseService.fetchCollectionOnce<DoctorSpecialty>('doctor_specialties', 'order', 'asc', 100),
-        firebaseService.fetchCollectionOnce<BannerAd>('banners', undefined, 'desc', 30),
-        firebaseService.fetchCollectionOnce<Notification>('notifications', undefined, 'desc', 50),
+        firebaseService.fetchCollectionOnce<Doctor>('doctors', undefined, 'desc', 1000),
+        firebaseService.fetchCollectionOnce<DoctorSpecialty>('doctor_specialties', 'order', 'asc', 200),
+        firebaseService.fetchCollectionOnce<BannerAd>('banners', undefined, 'desc', 50),
+        firebaseService.fetchCollectionOnce<Notification>('notifications', undefined, 'desc', 100),
         firebaseService.fetchCollectionOnce<any>('settings', undefined, 'desc', 5),
       ]);
 
